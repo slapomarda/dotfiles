@@ -1,0 +1,8 @@
+/* Clean chromeless window for Typst Preview */
+#TabsToolbar,
+#nav-bar,
+#PersonalToolbar,
+#sidebar-main,
+#sidebar-box {
+  visibility: collapse !important;
+}

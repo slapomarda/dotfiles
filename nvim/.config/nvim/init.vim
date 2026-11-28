@@ -12,6 +12,7 @@ Plug 'lervag/vimtex'        " il migliore per compilare e navigare file .tex
 Plug 'KeitaNakamura/tex-conceal.vim'  " nasconde i comandi per una vista più pulita
 Plug 'SirVer/ultisnips'
 Plug 'honza/vim-snippets'
+Plug 'chomosuke/typst-preview.nvim', { 'tag': 'v1.*' }
 " Puoi aggiungere altri plugin qui
 " Plug 'tpope/vim-fugitive'
 " Plug 'scrooloose/nerdtree'
@@ -141,3 +142,9 @@ let g:UltiSnipsJumpBackwardTrigger="<s-tab>"
 " ==============================
 " Fine configurazione base
 " ==============================
+
+" ==========================
+" Typst (tinymist + typst-preview)
+" ==========================
+lua require('typst_setup')
+
