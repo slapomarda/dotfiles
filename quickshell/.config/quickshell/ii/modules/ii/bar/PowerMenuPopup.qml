@@ -14,21 +14,14 @@ StyledPopup {
         anchors.centerIn: parent
         spacing: 2
 
-        property bool anyHovered: nightMa.containsMouse || settingsMa.containsMouse
-                                || sleepMa.containsMouse || rebootMa.containsMouse
-                                || shutdownMa.containsMouse
-
-        // Larghezza massima dei label — basta la stringa più lunga ("Night Light")
-        // Gli altri si allineano alla stessa larghezza automaticamente
-        readonly property real expandedWidth: labelNight.implicitWidth + 52
+        readonly property real itemWidth: Math.max(150, labelNight.implicitWidth + 56)
 
         // ── Night Light ───────────────────────────────────────────────
         Rectangle {
-            implicitWidth: col.anyHovered ? col.expandedWidth : 44
+            implicitWidth: col.itemWidth
             implicitHeight: 40
             Layout.alignment: Qt.AlignRight
             radius: Appearance.rounding.normal
-            Behavior on implicitWidth { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
             color: nightMa.containsPress
                 ? Appearance.colors.colLayer1Active
                 : Hyprsunset.temperatureActive
@@ -39,14 +32,12 @@ StyledPopup {
             Behavior on color { ColorAnimation { duration: 120 } }
             StyledText {
                 id: labelNight
-                anchors.right: nightIcon.left
-                anchors.rightMargin: 8
+                anchors.left: parent.left
+                anchors.leftMargin: 12
                 anchors.verticalCenter: parent.verticalCenter
                 text: "Night Light"
                 wrapMode: Text.NoWrap
                 color: Appearance.colors.colOnLayer1
-                opacity: col.anyHovered ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 120 } }
             }
             MaterialSymbol {
                 id: nightIcon
@@ -70,11 +61,10 @@ StyledPopup {
 
         // ── Settings (right sidebar) ──────────────────────────────────
         Rectangle {
-            implicitWidth: col.anyHovered ? col.expandedWidth : 44
+            implicitWidth: col.itemWidth
             implicitHeight: 40
             Layout.alignment: Qt.AlignRight
             radius: Appearance.rounding.normal
-            Behavior on implicitWidth { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
             color: settingsMa.containsPress
                 ? Appearance.colors.colLayer1Active
                 : settingsMa.containsMouse
@@ -82,14 +72,12 @@ StyledPopup {
                     : "transparent"
             Behavior on color { ColorAnimation { duration: 120 } }
             StyledText {
-                anchors.right: settingsIcon.left
-                anchors.rightMargin: 8
+                anchors.left: parent.left
+                anchors.leftMargin: 12
                 anchors.verticalCenter: parent.verticalCenter
                 text: "Settings"
                 wrapMode: Text.NoWrap
                 color: Appearance.colors.colOnLayer1
-                opacity: col.anyHovered ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 120 } }
             }
             MaterialSymbol {
                 id: settingsIcon
@@ -106,17 +94,17 @@ StyledPopup {
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
                 onClicked: {
-                    GlobalStates.sidebarRightOpen = true;
                     BarPopupState.closeAll();
+                    GlobalFocusGrab.dismiss();
+                    Quickshell.execDetached(["qs", "-p", Quickshell.shellPath("settings.qml")]);
                 }
             }
         }
 
         // ── Separator ─────────────────────────────────────────────────
         Rectangle {
-            implicitWidth: col.anyHovered ? col.expandedWidth : 44
+            implicitWidth: col.itemWidth
             Layout.alignment: Qt.AlignRight
-            Behavior on implicitWidth { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
             implicitHeight: 1
             color: Appearance.colors.colLayer0Border
             Layout.topMargin: 2
@@ -125,11 +113,10 @@ StyledPopup {
 
         // ── Sleep ─────────────────────────────────────────────────────
         Rectangle {
-            implicitWidth: col.anyHovered ? col.expandedWidth : 44
+            implicitWidth: col.itemWidth
             implicitHeight: 40
             Layout.alignment: Qt.AlignRight
             radius: Appearance.rounding.normal
-            Behavior on implicitWidth { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
             color: sleepMa.containsPress
                 ? Appearance.colors.colLayer1Active
                 : sleepMa.containsMouse
@@ -137,14 +124,12 @@ StyledPopup {
                     : "transparent"
             Behavior on color { ColorAnimation { duration: 120 } }
             StyledText {
-                anchors.right: sleepIcon.left
-                anchors.rightMargin: 8
+                anchors.left: parent.left
+                anchors.leftMargin: 12
                 anchors.verticalCenter: parent.verticalCenter
                 text: "Sleep"
                 wrapMode: Text.NoWrap
                 color: Appearance.colors.colOnLayer1
-                opacity: col.anyHovered ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 120 } }
             }
             MaterialSymbol {
                 id: sleepIcon
@@ -160,17 +145,19 @@ StyledPopup {
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: Quickshell.execDetached(["systemctl", "suspend"])
+                onClicked: {
+                    BarPopupState.closeAll();
+                    Quickshell.execDetached(["systemctl", "suspend"]);
+                }
             }
         }
 
         // ── Reboot ────────────────────────────────────────────────────
         Rectangle {
-            implicitWidth: col.anyHovered ? col.expandedWidth : 44
+            implicitWidth: col.itemWidth
             implicitHeight: 40
             Layout.alignment: Qt.AlignRight
             radius: Appearance.rounding.normal
-            Behavior on implicitWidth { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
             color: rebootMa.containsPress
                 ? Appearance.colors.colLayer1Active
                 : rebootMa.containsMouse
@@ -178,14 +165,12 @@ StyledPopup {
                     : "transparent"
             Behavior on color { ColorAnimation { duration: 120 } }
             StyledText {
-                anchors.right: rebootIcon.left
-                anchors.rightMargin: 8
+                anchors.left: parent.left
+                anchors.leftMargin: 12
                 anchors.verticalCenter: parent.verticalCenter
                 text: "Reboot"
                 wrapMode: Text.NoWrap
                 color: Appearance.colors.colOnLayer1
-                opacity: col.anyHovered ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 120 } }
             }
             MaterialSymbol {
                 id: rebootIcon
@@ -201,17 +186,19 @@ StyledPopup {
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: Quickshell.execDetached(["systemctl", "reboot"])
+                onClicked: {
+                    BarPopupState.closeAll();
+                    Quickshell.execDetached(["systemctl", "reboot"]);
+                }
             }
         }
 
         // ── Shutdown ──────────────────────────────────────────────────
         Rectangle {
-            implicitWidth: col.anyHovered ? col.expandedWidth : 44
+            implicitWidth: col.itemWidth
             implicitHeight: 40
             Layout.alignment: Qt.AlignRight
             radius: Appearance.rounding.normal
-            Behavior on implicitWidth { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
             color: shutdownMa.containsPress
                 ? Appearance.colors.colLayer1Active
                 : shutdownMa.containsMouse
@@ -219,14 +206,12 @@ StyledPopup {
                     : "transparent"
             Behavior on color { ColorAnimation { duration: 120 } }
             StyledText {
-                anchors.right: shutdownIcon.left
-                anchors.rightMargin: 8
+                anchors.left: parent.left
+                anchors.leftMargin: 12
                 anchors.verticalCenter: parent.verticalCenter
                 text: "Shutdown"
                 wrapMode: Text.NoWrap
                 color: Appearance.colors.colError
-                opacity: col.anyHovered ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 120 } }
             }
             MaterialSymbol {
                 id: shutdownIcon
@@ -242,7 +227,10 @@ StyledPopup {
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: Quickshell.execDetached(["systemctl", "poweroff"])
+                onClicked: {
+                    BarPopupState.closeAll();
+                    Quickshell.execDetached(["systemctl", "poweroff"]);
+                }
             }
         }
     }

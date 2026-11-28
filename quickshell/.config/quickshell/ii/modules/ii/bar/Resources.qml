@@ -20,28 +20,27 @@ MouseArea {
         anchors.rightMargin: 4
 
         Resource {
-            iconName: "memory"
+            iconName: "memory_alt"
             percentage: ResourceUsage.memoryUsedPercentage
             warningThreshold: Config.options.bar.resources.memoryWarningThreshold
         }
 
-        // --- NUOVO WIDGET GPU ---
         Resource {
-            iconName: "memory_alt" // o "developer_board"
-            percentage: ResourceUsage.gpuUsage ?? 0
-            shown: true
-            Layout.leftMargin: 6
-            warningThreshold: 80
-        }
-
-        Resource {
-            iconName: "planner_review"
+            iconName: "memory"
             percentage: ResourceUsage.cpuUsage
             shown: Config.options.bar.resources.alwaysShowCpu || 
                 !(MprisController.activePlayer?.trackTitle?.length > 0) ||
                 root.alwaysShowAllResources
             Layout.leftMargin: shown ? 6 : 0
             warningThreshold: Config.options.bar.resources.cpuWarningThreshold
+        }
+
+        Resource {
+            iconName: "developer_board"
+            percentage: ResourceUsage.gpuUsage ?? 0
+            shown: true
+            Layout.leftMargin: 6
+            warningThreshold: 80
         }
     }
 

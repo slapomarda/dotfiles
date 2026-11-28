@@ -14,12 +14,22 @@ import qs.services.network
 Singleton {
     id: root
 
-    property bool wifi: true
+    property bool wifi: false
     property bool ethernet: false
+
+    property string ethernetDevice: ""
+    property string ethernetName: ""
+    property string ethernetState: "unavailable" // connected, disconnected, connecting, unavailable
+
+    property string wifiDevice: ""
+    property string wifiName: ""
+    property string primaryInterface: "none" // ethernet, wifi, none
 
     property bool wifiEnabled: false
     property bool wifiScanning: false
     property bool wifiConnecting: connectProc.running
+    property bool switchingPrimary: setPrimaryProc.running
+    property string connectError: ""
     property WifiAccessPoint wifiConnectTarget
     readonly property list<WifiAccessPoint> wifiNetworks: []
     readonly property WifiAccessPoint active: wifiNetworks.find(n => n.active) ?? null
@@ -33,25 +43,30 @@ Singleton {
     property string wifiStatus: "disconnected"
 
     property string networkName: ""
-    property int networkStrength
-    property string materialSymbol: (root.wifiEnabled && root.wifiStatus === "connected")
-        ? (
-            (root.active?.strength ?? 0) > 83 ? "signal_wifi_4_bar" :
-            (root.active?.strength ?? 0) > 67 ? "network_wifi" :
-            (root.active?.strength ?? 0) > 50 ? "network_wifi_3_bar" :
-            (root.active?.strength ?? 0) > 33 ? "network_wifi_2_bar" :
-            (root.active?.strength ?? 0) > 17 ? "network_wifi_1_bar" :
-            "signal_wifi_0_bar"
-        )
-        : root.ethernet
-            ? "lan"
-            : (root.wifiStatus === "connecting")
-                ? "signal_wifi_statusbar_not_connected"
-                : (root.wifiStatus === "disconnected")
-                    ? "wifi_find"
-                    : (root.wifiStatus === "disabled")
-                        ? "signal_wifi_off"
-                        : "signal_wifi_bad"
+    property int networkStrength: 0
+    property string materialSymbol: {
+        if (root.primaryInterface === "ethernet") {
+            return "lan";
+        }
+        if (root.wifiEnabled && root.wifiStatus === "connected") {
+            const s = root.active?.strength ?? root.networkStrength;
+            if (s > 80) return "signal_wifi_4_bar";
+            if (s > 60) return "network_wifi_3_bar";
+            if (s > 40) return "network_wifi_2_bar";
+            if (s > 20) return "network_wifi_1_bar";
+            return "signal_wifi_0_bar";
+        }
+        if (root.ethernet) {
+            return "lan";
+        }
+        if (root.wifiStatus === "connecting") {
+            return "signal_wifi_statusbar_not_connected";
+        }
+        if (!root.wifiEnabled || root.wifiStatus === "disabled") {
+            return "signal_wifi_off";
+        }
+        return "wifi_find";
+    }
 
     // Control
     function enableWifi(enabled = true): void {
@@ -63,41 +78,101 @@ Singleton {
         enableWifi(!wifiEnabled);
     }
 
+    function refreshNetworks(): void {
+        if (root.wifiEnabled && !getNetworks.running) {
+            getNetworks.running = true;
+        }
+    }
+
     function rescanWifi(): void {
+        if (!root.wifiEnabled || rescanProcess.running)
+            return;
         wifiScanning = true;
         rescanProcess.running = true;
     }
 
-    function connectToWifiNetwork(accessPoint: WifiAccessPoint): void {
+    function connectEthernet(): void {
+        if (root.ethernetDevice.length === 0)
+            return;
+        ethActionProc.exec(["nmcli", "device", "connect", root.ethernetDevice]);
+    }
+
+    function disconnectEthernet(): void {
+        if (root.ethernetDevice.length === 0)
+            return;
+        ethActionProc.exec(["nmcli", "device", "disconnect", root.ethernetDevice]);
+    }
+
+    function setPrimary(iface: string): void {
+        if (iface !== "wifi" && iface !== "ethernet")
+            return;
+        setPrimaryProc.exec({
+            "environment": {
+                "PRIMARY": iface,
+                "WIFI_DEV": root.wifiDevice,
+                "ETH_DEV": root.ethernetDevice
+            },
+            "command": [
+                "bash", "-c",
+                'WIFI_CONN=$(nmcli -t -f NAME,TYPE connection show --active | awk -F: \'$2=="802-11-wireless"{print $1; exit}\'); ' +
+                'ETH_CONN=$(nmcli -t -f NAME,TYPE connection show --active | awk -F: \'$2=="802-3-ethernet"{print $1; exit}\'); ' +
+                'if [ "$PRIMARY" = "wifi" ]; then WM=50; EM=100; else WM=100; EM=50; fi; ' +
+                'if [ -n "$WIFI_CONN" ]; then nmcli connection modify "$WIFI_CONN" ipv4.route-metric $WM ipv6.route-metric $WM && { [ -n "$WIFI_DEV" ] && nmcli device reapply "$WIFI_DEV" || nmcli connection up "$WIFI_CONN"; }; fi; ' +
+                'if [ -n "$ETH_CONN" ]; then nmcli connection modify "$ETH_CONN" ipv4.route-metric $EM ipv6.route-metric $EM && { [ -n "$ETH_DEV" ] && nmcli device reapply "$ETH_DEV" || nmcli connection up "$ETH_CONN"; }; fi'
+            ]
+        });
+    }
+
+    function connectToWifiNetwork(accessPoint: WifiAccessPoint, password = ""): void {
+        if (!accessPoint)
+            return;
+        root.connectError = "";
         accessPoint.askingPassword = false;
         root.wifiConnectTarget = accessPoint;
-        // We use this instead of `nmcli connection up SSID` because this also creates a connection profile
-        connectProc.exec(["nmcli", "dev", "wifi", "connect", accessPoint.ssid])
-
+        if (password && password.length > 0) {
+            connectProc.exec({
+                "environment": {
+                    "SSID": accessPoint.ssid,
+                    "PASSWORD": password
+                },
+                "command": ["bash", "-c", 'nmcli dev wifi connect "$SSID" password "$PASSWORD"']
+            });
+        } else {
+            connectProc.exec(["nmcli", "dev", "wifi", "connect", accessPoint.ssid]);
+        }
     }
 
     function disconnectWifiNetwork(): void {
-        if (active) disconnectProc.exec(["nmcli", "connection", "down", active.ssid]);
+        if (active) {
+            disconnectProc.exec(["nmcli", "connection", "down", active.ssid]);
+        } else if (root.wifiDevice.length > 0) {
+            disconnectProc.exec(["nmcli", "device", "disconnect", root.wifiDevice]);
+        }
     }
 
-    function openPublicWifiPortal() {
-        Quickshell.execDetached(["xdg-open", "https://nmcheck.gnome.org/"]) // From some StackExchange thread, seems to work
+    function openPublicWifiPortal(): void {
+        Quickshell.execDetached(["xdg-open", "https://nmcheck.gnome.org/"]);
     }
 
     function changePassword(network: WifiAccessPoint, password: string, username = ""): void {
-        // TODO: enterprise wifi with username
-        network.askingPassword = false;
-        changePasswordProc.exec({
-            "environment": {
-                "PASSWORD": password,
-                "SSID": network.ssid
-            },
-            "command": ["bash", "-c", 'nmcli connection modify "$SSID" wifi-sec.psk "$PASSWORD"']
-        })
+        if (!network)
+            return;
+        connectToWifiNetwork(network, password);
     }
 
     Process {
         id: enableWifiProc
+        onExited: root.update()
+    }
+
+    Process {
+        id: ethActionProc
+        onExited: root.update()
+    }
+
+    Process {
+        id: setPrimaryProc
+        onExited: root.update()
     }
 
     Process {
@@ -108,56 +183,78 @@ Singleton {
         })
         stdout: SplitParser {
             onRead: line => {
-                // print(line)
-                getNetworks.running = true
+                root.refreshNetworks();
             }
         }
         stderr: SplitParser {
             onRead: line => {
-                // print("err:", line)
-                if (line.includes("Secrets were required")) {
-                    root.wifiConnectTarget.askingPassword = true
+                const lower = line.toLowerCase();
+                if (lower.includes("secrets were required") || lower.includes("no secrets") || lower.includes("password")) {
+                    if (root.wifiConnectTarget) {
+                        root.wifiConnectTarget.askingPassword = true;
+                    }
+                    root.connectError = "Password required or incorrect";
+                } else if (line.trim().length > 0) {
+                    root.connectError = line.trim();
                 }
             }
         }
         onExited: (exitCode, exitStatus) => {
-            root.wifiConnectTarget.askingPassword = (exitCode !== 0)
-            root.wifiConnectTarget = null
+            if (root.wifiConnectTarget) {
+                if (exitCode !== 0 && !root.wifiConnectTarget.askingPassword && root.wifiConnectTarget.isSecure) {
+                    root.wifiConnectTarget.askingPassword = true;
+                }
+                if (exitCode === 0) {
+                    root.connectError = "";
+                }
+                root.wifiConnectTarget = null;
+            }
+            root.update();
+            root.refreshNetworks();
         }
     }
 
     Process {
         id: disconnectProc
-        stdout: SplitParser {
-            onRead: getNetworks.running = true
-        }
-    }
-
-    Process {
-        id: changePasswordProc
-        onExited: { // Re-attempt connection after changing password
-            connectProc.running = false
-            connectProc.running = true
+        onExited: {
+            root.update();
+            root.refreshNetworks();
         }
     }
 
     Process {
         id: rescanProcess
         command: ["nmcli", "dev", "wifi", "list", "--rescan", "yes"]
-        stdout: SplitParser {
-            onRead: {
-                wifiScanning = false;
-                getNetworks.running = true;
-            }
+        environment: ({
+            LANG: "C",
+            LC_ALL: "C"
+        })
+        onExited: {
+            root.wifiScanning = false;
+            root.refreshNetworks();
         }
     }
 
-    // Status update
-    function update() {
-        updateConnectionType.startCheck();
-        wifiStatusProcess.running = true
-        updateNetworkName.running = true;
-        updateNetworkStrength.running = true;
+    // Status update (debounced for nmcli monitor bursts)
+    Timer {
+        id: updateDebounce
+        interval: 250
+        repeat: false
+        onTriggered: root.update()
+    }
+
+    function update(): void {
+        if (!statusProc.running) {
+            statusProc.running = true;
+        } else {
+            statusProc.pendingRerun = true;
+        }
+        if (!wifiStatusProcess.running) {
+            wifiStatusProcess.running = true;
+        }
+        if (!updateNetworkStrength.running) {
+            updateNetworkStrength.running = true;
+        }
     }
 
     Process {
@@ -165,67 +262,123 @@ Singleton {
         running: true
         command: ["nmcli", "monitor"]
         stdout: SplitParser {
-            onRead: root.update()
+            onRead: updateDebounce.restart()
         }
     }
 
     Process {
-        id: updateConnectionType
-        property string buffer
-        command: ["sh", "-c", "nmcli -t -f TYPE,STATE d status && nmcli -t -f CONNECTIVITY g"]
+        id: statusProc
+        property bool pendingRerun: false
         running: true
-        function startCheck() {
-            buffer = "";
-            updateConnectionType.running = true;
-        }
-        stdout: SplitParser {
-            onRead: data => {
-                updateConnectionType.buffer += data + "\n";
-            }
-        }
-        onExited: (exitCode, exitStatus) => {
-            const lines = updateConnectionType.buffer.trim().split('\n');
-            const connectivity = lines.pop() // none, limited, full
-            let hasEthernet = false;
-            let hasWifi = false;
-            let wifiStatus = "disconnected";
-            lines.forEach(line => {
-                if (line.includes("ethernet") && line.includes("connected"))
-                    hasEthernet = true;
-                else if (line.includes("wifi:")) {
-                    if (line.includes("disconnected")) {
-                        wifiStatus = "disconnected"
-                    }
-                    else if (line.includes("connected")) {
-                        hasWifi = true;
-                        wifiStatus = "connected"
+        environment: ({
+            LANG: "C",
+            LC_ALL: "C"
+        })
+        command: [
+            "sh", "-c",
+            "nmcli -t -f DEVICE,TYPE,STATE,CONNECTION dev status; echo '---CONN---'; nmcli -t -f CONNECTIVITY g; echo '---ROUTE---'; ip -4 route show default"
+        ]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const sections = text.split("---ROUTE---");
+                const routeLines = (sections[1] ?? "").trim().split(/\r?\n/).filter(Boolean);
+                const topParts = (sections[0] ?? "").split("---CONN---");
+                const devLines = (topParts[0] ?? "").trim().split(/\r?\n/).filter(Boolean);
+                const connectivity = (topParts[1] ?? "").trim();
 
-                        if (connectivity === "limited") {
-                            hasWifi = false;
-                            wifiStatus = "limited"
+                let ethDev = "";
+                let ethName = "";
+                let ethState = "unavailable";
+                let hasEth = false;
+
+                let wifiDev = "";
+                let wifiConn = "";
+                let wifiState = "disconnected";
+                let hasWifi = false;
+
+                for (const line of devLines) {
+                    const parts = line.split(":");
+                    if (parts.length < 3)
+                        continue;
+                    const dev = parts[0];
+                    const type = parts[1];
+                    const state = parts[2];
+                    const conn = parts.slice(3).join(":");
+
+                    if (type === "ethernet") {
+                        if (ethDev === "" || state === "connected" || (ethState === "unavailable" && state !== "unavailable")) {
+                            ethDev = dev;
+                            ethName = conn;
+                            if (state === "connected") {
+                                ethState = "connected";
+                                hasEth = true;
+                            } else if (state.startsWith("connecting")) {
+                                ethState = "connecting";
+                            } else if (state === "disconnected") {
+                                ethState = "disconnected";
+                            } else {
+                                ethState = "unavailable";
+                            }
+                        }
+                    } else if (type === "wifi") {
+                        wifiDev = dev;
+                        wifiConn = conn;
+                        if (state === "connected") {
+                            hasWifi = true;
+                            wifiState = connectivity === "limited" ? "limited" : "connected";
+                            if (connectivity === "limited") {
+                                hasWifi = false;
+                            }
+                        } else if (state.startsWith("connecting")) {
+                            wifiState = "connecting";
+                        } else if (state === "unavailable") {
+                            wifiState = "disabled";
+                        } else {
+                            wifiState = "disconnected";
                         }
                     }
-                    else if (line.includes("connecting")) {
-                        wifiStatus = "connecting"
-                    }
-                    else if (line.includes("unavailable")) {
-                        wifiStatus = "disabled"
+                }
+
+                let primary = "none";
+                for (const rLine of routeLines) {
+                    const m = rLine.match(/\bdev\s+(\S+)/);
+                    if (m) {
+                        const rDev = m[1];
+                        if (ethDev !== "" && rDev === ethDev) {
+                            primary = "ethernet";
+                            break;
+                        }
+                        if (wifiDev !== "" && rDev === wifiDev) {
+                            primary = "wifi";
+                            break;
+                        }
                     }
                 }
-            });
-            root.wifiStatus = wifiStatus;
-            root.ethernet = hasEthernet;
-            root.wifi = hasWifi;
-        }
-    }
+                if (primary === "none") {
+                    if (hasEth) primary = "ethernet";
+                    else if (hasWifi) primary = "wifi";
+                }
 
-    Process {
-        id: updateNetworkName
-        command: ["sh", "-c", "nmcli -t -f NAME c show --active | head -1"]
-        running: true
-        stdout: SplitParser {
-            onRead: data => {
-                root.networkName = data;
+                root.ethernetDevice = ethDev;
+                root.ethernetName = ethName;
+                root.ethernetState = ethState;
+                root.ethernet = hasEth;
+
+                root.wifiDevice = wifiDev;
+                root.wifiName = hasWifi ? wifiConn : "";
+                root.wifiStatus = wifiState;
+                root.wifi = hasWifi;
+
+                root.primaryInterface = primary;
+                root.networkName = primary === "ethernet"
+                    ? (ethName || "Ethernet")
+                    : (hasWifi ? wifiConn : "");
+            }
+        }
+        onExited: {
+            if (statusProc.pendingRerun) {
+                statusProc.pendingRerun = false;
+                statusProc.running = true;
             }
         }
     }
@@ -233,10 +386,15 @@ Singleton {
     Process {
         id: updateNetworkStrength
         running: true
-        command: ["sh", "-c", "nmcli -f IN-USE,SIGNAL,SSID device wifi | awk '/^\\*/{if (NR!=1) {print $2}}'"]
-        stdout: SplitParser {
-            onRead: data => {
-                root.networkStrength = parseInt(data);
+        environment: ({
+            LANG: "C",
+            LC_ALL: "C"
+        })
+        command: ["sh", "-c", "nmcli -t -f IN-USE,SIGNAL dev wifi | awk -F: '$1==\"*\"{print $2; exit}'"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const val = parseInt(text.trim());
+                root.networkStrength = isNaN(val) ? 0 : val;
             }
         }
     }
@@ -244,14 +402,19 @@ Singleton {
     Process {
         id: wifiStatusProcess
         command: ["nmcli", "radio", "wifi"]
-        Component.onCompleted: running = true
+        running: true
         environment: ({
             LANG: "C",
             LC_ALL: "C"
         })
         stdout: StdioCollector {
             onStreamFinished: {
-                root.wifiEnabled = text.trim() === "enabled";
+                const enabled = text.trim() === "enabled";
+                const changed = root.wifiEnabled !== enabled;
+                root.wifiEnabled = enabled;
+                if (enabled && (changed || root.wifiNetworks.length === 0)) {
+                    root.refreshNetworks();
+                }
             }
         }
     }
@@ -274,10 +437,10 @@ Singleton {
                     const net = n.replace(rep, PLACEHOLDER).split(":");
                     return {
                         active: net[0] === "yes",
-                        strength: parseInt(net[1]),
-                        frequency: parseInt(net[2]),
-                        ssid: net[3],
-                        bssid: net[4]?.replace(rep2, ":") ?? "",
+                        strength: parseInt(net[1]) || 0,
+                        frequency: parseInt(net[2]) || 0,
+                        ssid: (net[3] ?? "").replace(rep2, ":"),
+                        bssid: (net[4] ?? "").replace(rep2, ":"),
                         security: net[5] || ""
                     };
                 }).filter(n => n.ssid && n.ssid.length > 0);
@@ -288,22 +451,14 @@ Singleton {
                     const existing = networkMap.get(network.ssid);
                     if (!existing) {
                         networkMap.set(network.ssid, network);
-                    } else {
-                        // Prioritize active/connected networks
-                        if (network.active && !existing.active) {
-                            networkMap.set(network.ssid, network);
-                        } else if (!network.active && !existing.active) {
-                            // If both are inactive, keep the one with better signal
-                            if (network.strength > existing.strength) {
-                                networkMap.set(network.ssid, network);
-                            }
-                        }
-                        // If existing is active and new is not, keep existing
+                    } else if (network.active && !existing.active) {
+                        networkMap.set(network.ssid, network);
+                    } else if (!network.active && !existing.active && network.strength > existing.strength) {
+                        networkMap.set(network.ssid, network);
                     }
                 }
 
                 const wifiNetworks = Array.from(networkMap.values());
-
                 const rNetworks = root.wifiNetworks;
 
                 const destroyed = rNetworks.filter(rn => !wifiNetworks.find(n => n.frequency === rn.frequency && n.ssid === rn.ssid && n.bssid === rn.bssid));

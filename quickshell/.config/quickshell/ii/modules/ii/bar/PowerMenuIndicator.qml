@@ -46,17 +46,9 @@ MouseArea {
         color: Appearance.colors.colOnLayer1
     }
 
-    Item {
-        id: ghostAnchor
-        anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
-        width: powerMenuPopup.implicitWidth || 64
-        height: 1
-    }
-
     PowerMenuPopup {
         id: powerMenuPopup
-        hoverTarget: ghostAnchor
+        hoverTarget: root
         active: root.isPopupOpen
     }
 }

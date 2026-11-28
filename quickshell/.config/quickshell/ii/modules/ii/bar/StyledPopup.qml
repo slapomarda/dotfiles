@@ -13,6 +13,7 @@ LazyLoader {
     default property Item contentItem
     property bool alignRight: false
     property real popupBackgroundMargin: 0
+    property bool needsKeyboard: false
 
     active: hoverTarget && hoverTarget.containsMouse
 
@@ -54,11 +55,9 @@ LazyLoader {
             }
             right: {
                 if (!Config.options.bar.vertical && root.alignRight) {
-                    return (root.QsWindow?.window.width ?? 1920) - root.QsWindow?.mapFromItem(root.hoverTarget, root.hoverTarget.width, 0).x + (popupBackground.implicitWidth - root.hoverTarget.width) / 2;
-                    // wait, if we want it to align its right edge exactly to hoverTarget's right edge:
-                    // we should just use the distance from the screen right edge to the hoverTarget's right edge.
-                    // Actually, StyledPopup used to center it. If we want to center it, but from the right, the margin changes.
-                    // If the user wants the right edge FIXED, we align the right edge of the popup to the right edge of the hover target.
+                    const screenWidth = root.QsWindow?.window?.width ?? 1920;
+                    const targetRight = root.QsWindow?.mapFromItem(root.hoverTarget, root.hoverTarget.width, 0).x ?? screenWidth;
+                    return Math.max(0, screenWidth - targetRight - Appearance.sizes.elevationMargin);
                 }
                 return Appearance.sizes.verticalBarWidth
             }
@@ -66,6 +65,7 @@ LazyLoader {
         }
         WlrLayershell.namespace: "quickshell:popup"
         WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.keyboardFocus: root.needsKeyboard ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
         StyledRectangularShadow {
             target: popupBackground
