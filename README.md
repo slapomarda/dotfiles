@@ -39,6 +39,9 @@ Configurazioni di sistema personali gestite tramite GNU Stow.
 ├── Kvantum/
 │   └── .config/
 │       └── Kvantum/        # Kvantum (Qt) theme engine configurations
+├── zathura/
+│   └── .config/
+│       └── zathura/        # Zathura PDF viewer
 └── ly/
     └── etc/
         └── ly/
@@ -62,7 +65,7 @@ Procedura per applicare le configurazioni su un nuovo sistema:
 3. Applicare tutti i symlink per l'utente locale tramite Stow:
    ```bash
    cd ~/dotfiles
-   stow -v -R -t ~ hypr kitty nvim starship quickshell matugen fuzzel wlogout gtk-3.0 gtk-4.0 Kvantum
+   stow -v -R -t ~ hypr kitty nvim starship quickshell matugen fuzzel wlogout gtk-3.0 gtk-4.0 Kvantum zathura
    ```
 
 4. Ripristinare manualmente la configurazione di Ly:
