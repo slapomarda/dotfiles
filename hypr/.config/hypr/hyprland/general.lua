@@ -1,7 +1,7 @@
 -- MONITOR CONFIG
 hl.monitor({
     output = "",
-    mode = "preferred",
+    mode = "1920x1080@165",
     position = "auto",
     scale = 1
 })
@@ -95,7 +95,7 @@ hl.config({
             enabled = true,
             range = 20,
             offset = {0, 2},
-            render_power = 10,
+            render_power = 4,
             color = "rgba(00000020)"
 
         },
