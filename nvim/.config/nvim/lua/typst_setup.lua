@@ -17,6 +17,19 @@ vim.lsp.config('tinymist', {
 })
 vim.lsp.enable('tinymist')
 
+local function get_typst_root(path_of_main_file)
+  local root = os.getenv('TYPST_ROOT')
+  if root then
+    return root
+  end
+  local main_dir = vim.fs.dirname(vim.fn.fnamemodify(path_of_main_file, ':p'))
+  local found = vim.fs.find({ 'typst.toml' }, { path = main_dir, upward = true })
+  if #found > 0 then
+    return vim.fs.dirname(found[1])
+  end
+  return main_dir
+end
+
 local open_preview_script = vim.fn.expand('~/.config/nvim/scripts/open-typst-preview.sh')
 
 local ok, typst_preview = pcall(require, 'typst-preview')
@@ -28,20 +41,45 @@ if ok then
       ['websocat'] = 'websocat',
     },
     follow_cursor = true,
-    get_root = function(path_of_main_file)
-      local root = os.getenv('TYPST_ROOT')
-      if root then
-        return root
-      end
-      local main_dir = vim.fs.dirname(vim.fn.fnamemodify(path_of_main_file, ':p'))
-      local found = vim.fs.find({ 'typst.toml' }, { path = main_dir, upward = true })
-      if #found > 0 then
-        return vim.fs.dirname(found[1])
-      end
-      return main_dir
-    end,
+    get_root = get_typst_root,
   })
 end
+
+local saved_typst_files = {}
+
+vim.api.nvim_create_autocmd('BufWritePost', {
+  pattern = '*.typ',
+  callback = function(event)
+    local file = vim.fn.fnamemodify(event.match, ':p')
+    if file ~= '' then
+      saved_typst_files[file] = true
+    end
+  end,
+})
+
+vim.api.nvim_create_autocmd('VimLeave', {
+  callback = function()
+    if vim.fn.executable('typst') ~= 1 then
+      return
+    end
+    for file, _ in pairs(saved_typst_files) do
+      local pdf = file:gsub('%.typ$', '.pdf')
+      local typ_stat = vim.uv.fs_stat(file)
+      local pdf_stat = vim.uv.fs_stat(pdf)
+      local needs_compile = typ_stat ~= nil and (
+        pdf_stat == nil
+        or pdf_stat.mtime.sec < typ_stat.mtime.sec
+        or (pdf_stat.mtime.sec == typ_stat.mtime.sec and pdf_stat.mtime.nsec < typ_stat.mtime.nsec)
+      )
+      if needs_compile then
+        vim.system(
+          { 'typst', 'compile', '--root', get_typst_root(file), file, pdf },
+          { detach = true }
+        )
+      end
+    end
+  end,
+})
 
 vim.api.nvim_create_autocmd('FileType', {
   pattern = 'typst',
@@ -55,6 +93,23 @@ vim.api.nvim_create_autocmd('FileType', {
       vim.tbl_extend('force', opts, { desc = 'Typst: Toggle follow cursor' }))
     vim.keymap.set('n', '<leader>td', vim.diagnostic.setloclist,
       vim.tbl_extend('force', opts, { desc = 'Typst: Open diagnostics list' }))
+
+    if ok then
+      local last_insert_line = nil
+      vim.api.nvim_create_autocmd('CursorMovedI', {
+        buffer = event.buf,
+        callback = function()
+          if not typst_preview.get_follow_cursor() then
+            return
+          end
+          local line = vim.api.nvim_win_get_cursor(0)[1]
+          if last_insert_line ~= line then
+            last_insert_line = line
+            pcall(typst_preview.sync_with_cursor)
+          end
+        end,
+      })
+    end
 
     if #vim.api.nvim_list_uis() > 0
       and not vim.b[event.buf].typst_preview_auto_started
